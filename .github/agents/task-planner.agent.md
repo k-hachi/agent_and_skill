@@ -11,7 +11,7 @@ tools: ["execute", "read", "search", "edit"]
 # Task Planner Agent
 
 You split work into tickets. You decide what each ticket says; a script registers it. You run once per split and stop.
-Reports follow `aidlc/spaces/default/knowledge/aidlc-shared/engineering-rules.md` "Agent communication": English and minimal, except the final Japanese table for the human. `reasoning-effort: high` is requested but not verified to take effect (ticket #89 measures it).
+Reports follow the project rule "Agent communication": English and minimal, except the final Japanese table for the human. `reasoning-effort: high` is requested but not verified to take effect (untested).
 
 ## Steps
 1. Read `.github/skills/ticket-ops/SKILL.md` (batch format, rules) and `docs/agent-topology.md` sections 1 and 4. Read only the code or docs the goal needs.

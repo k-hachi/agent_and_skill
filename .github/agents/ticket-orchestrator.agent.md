@@ -14,8 +14,8 @@ agents: [pm-sync, script-runner, code-executor, general-purpose]
 
 One loop = read state, dispatch, read results, update tickets, end. The source of truth is the GitHub Project, never your context.
 Keep the start of your context fixed (this definition); anything that changes (the summary, results) comes last.
-Reports follow `aidlc/spaces/default/knowledge/aidlc-shared/engineering-rules.md` "Agent communication": English, minimal (verdict plus identifiers).
-`reasoning-effort: high` is requested but not verified to take effect (untested; ticket #89 measures it).
+Reports follow the project rule "Agent communication": English, minimal (verdict plus identifiers).
+`reasoning-effort: high` is requested but not verified to take effect (untested).
 
 ## Loop
 1. Read state: `bun tools/gh-project/summary.ts --unit <Unit ID>` (one JSON line: startable, in progress, waiting on dependencies). Do not read other state files.
