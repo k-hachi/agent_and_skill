@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "hooks": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "bash": "bun tools/token-usage/hook.ts session-start",
+        "powershell": "bun tools/token-usage/hook.ts session-start",
+        "timeoutSec": 15
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "bash": "bun tools/token-usage/hook.ts stop",
+        "powershell": "bun tools/token-usage/hook.ts stop",
+        "timeoutSec": 15
+      }
+    ],
+    "SessionEnd": [
+      {
+        "type": "command",
+        "bash": "bun tools/token-usage/hook.ts session-end",
+        "powershell": "bun tools/token-usage/hook.ts session-end",
+        "timeoutSec": 15
+      }
+    ]
+  }
+}

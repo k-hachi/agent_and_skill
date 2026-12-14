@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "hooks": {
+    "PreToolUse": [
+      {
+        "type": "command",
+        "bash": "bun tools/token-usage/read-guard.ts",
+        "powershell": "bun tools/token-usage/read-guard.ts",
+        "timeoutSec": 30
+      }
+    ]
+  }
+}
