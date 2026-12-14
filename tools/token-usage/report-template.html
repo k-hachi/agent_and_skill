@@ -1,0 +1,422 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>トークン計測レポート</title>
+<!-- Template for tools/token-usage/html.ts. The generator replaces the placeholder in #report-data with the saved report json; everything else is static. -->
+<style>
+  :root { --fg:#1f2328; --muted:#656d76; --line:#d0d7de; --bg:#ffffff; --panel:#f6f8fa; --c1:#0969da; --c2:#1a7f37; --c3:#9a6700; --c4:#8250df; --c5:#cf222e; }
+  @media (prefers-color-scheme: dark) { :root { --fg:#e6edf3; --muted:#8d96a0; --line:#30363d; --bg:#0d1117; --panel:#161b22; --c1:#4493f8; --c2:#3fb950; --c3:#d29922; --c4:#a371f7; --c5:#f85149; } }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:0; font:14px/1.5 system-ui, "Segoe UI", "Yu Gothic UI", sans-serif; color:var(--fg); background:var(--bg); }
+  h1 { font-size:22px; margin:0 0 4px; }
+  h2 { font-size:17px; margin:28px 0 8px; padding-bottom:4px; border-bottom:1px solid var(--line); }
+  h3 { font-size:14px; margin:16px 0 6px; }
+  .meta { color:var(--muted); margin:0; }
+  .cards { display:grid; grid-template-columns:repeat(auto-fill, minmax(160px, 1fr)); gap:10px; margin-top:12px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:10px 12px; }
+  .card .label { color:var(--muted); font-size:12px; }
+  .card .value { font-size:20px; font-weight:600; font-variant-numeric:tabular-nums; }
+  .card .sub { color:var(--muted); font-size:12px; }
+  table { border-collapse:collapse; width:100%; margin:4px 0 8px; font-variant-numeric:tabular-nums; }
+  th, td { border-bottom:1px solid var(--line); padding:4px 8px; text-align:left; vertical-align:middle; }
+  th { color:var(--muted); font-weight:600; font-size:12px; }
+  td.num { text-align:right; white-space:nowrap; }
+  .bar { position:relative; height:14px; min-width:120px; background:var(--panel); border-radius:3px; overflow:hidden; }
+  .bar > span { position:absolute; top:0; bottom:0; left:0; border-radius:3px; }
+  .stack { display:flex; height:22px; border-radius:4px; overflow:hidden; border:1px solid var(--line); }
+  .stack > span { display:block; height:100%; }
+  .legend { display:flex; flex-wrap:wrap; gap:12px; margin:6px 0; color:var(--muted); font-size:12px; }
+  .legend i { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:4px; vertical-align:-1px; }
+  .timeline { position:relative; border:1px solid var(--line); border-radius:6px; padding:8px 8px 4px; background:var(--panel); }
+  .lane { display:grid; grid-template-columns:140px 1fr; align-items:center; gap:8px; margin-bottom:4px; }
+  .lane .track { position:relative; height:16px; }
+  .lane .seg { position:absolute; top:0; bottom:0; border-radius:3px; min-width:2px; }
+  .axis { display:grid; grid-template-columns:140px 1fr; gap:8px; color:var(--muted); font-size:11px; }
+  .axis div:last-child { display:flex; justify-content:space-between; }
+  .tag { display:inline-block; padding:0 6px; border-radius:10px; font-size:11px; border:1px solid var(--line); color:var(--muted); }
+  .tag.est { border-color:var(--c3); color:var(--c3); }
+  .tag.exact { border-color:var(--c2); color:var(--c2); }
+  .tag.warn { border-color:var(--c5); color:var(--c5); }
+  .note { color:var(--muted); font-size:12px; }
+  .empty { color:var(--muted); font-style:italic; }
+  .layout { display:flex; align-items:flex-start; }
+  #toc { position:sticky; top:0; align-self:flex-start; flex:0 0 200px; max-height:100vh; overflow-y:auto; padding:24px 12px; border-right:1px solid var(--line); font-size:13px; }
+  #toc a { display:block; padding:3px 8px; margin-bottom:2px; border-left:3px solid transparent; color:var(--muted); text-decoration:none; }
+  #toc a:hover { color:var(--fg); }
+  #toc a.active { color:var(--c1); border-left-color:var(--c1); font-weight:600; }
+  main { flex:1; min-width:0; padding:24px; }
+  h2 { scroll-margin-top:12px; }
+  @media (max-width: 760px) { #toc { display:none; } }
+  footer { padding:0 24px 24px; margin-top:32px; color:var(--muted); font-size:12px; }
+</style>
+</head>
+<body>
+<div class="layout">
+<nav id="toc" aria-label="目次"></nav>
+<main id="app"></main>
+</div>
+<footer>
+  実測: トークン・AI クレジット・API 時間・サブエージェント・フック/スクリプトの所要時間。推定: 注入・返却量のトークン換算（バイト数 × 入力トークン / 要求バイト数）。
+  このファイルには計測値が含まれます。Git・Issue・PR・CI に載せないでください。
+</footer>
+<script type="application/json" id="report-data">/*@REPORT_DATA@*/</script>
+<script>
+"use strict";
+(() => {
+  const report = JSON.parse(document.getElementById("report-data").textContent);
+  const app = document.getElementById("app");
+  const COLORS = ["var(--c1)", "var(--c2)", "var(--c3)", "var(--c4)", "var(--c5)"];
+
+  // DOM helper: text is always set through textContent, never parsed as HTML.
+  const el = (tag, attrs, ...children) => {
+    const node = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (k === "style") Object.assign(node.style, v);
+      else if (k === "class") node.className = v;
+      else node.setAttribute(k, v);
+    }
+    for (const c of children.flat()) if (c !== null && c !== undefined && c !== false) node.append(c instanceof Node ? c : String(c));
+    return node;
+  };
+  const nf = new Intl.NumberFormat("ja-JP");
+  const n = (v) => (typeof v === "number" ? nf.format(Math.round(v)) : "—");
+  const credits = (nano) => (typeof nano === "number" ? (nano / 1e9).toLocaleString("ja-JP", { maximumFractionDigits: 2 }) : "—");
+  // Round the whole duration first so a carry never prints "60 秒" or "60 分".
+  const dur = (ms) => {
+    if (typeof ms !== "number") return "—";
+    if (ms < 59950) return `${(ms / 1000).toFixed(1)} 秒`;
+    const s = Math.round(ms / 1000);
+    if (s < 3600) return `${Math.floor(s / 60)} 分 ${s % 60} 秒`;
+    const m = Math.round(s / 60);
+    return `${Math.floor(m / 60)} 時間 ${m % 60} 分`;
+  };
+  const time = (iso) => (iso ? new Date(iso).toLocaleString("ja-JP") : "—");
+  const est = (e) => (e && e.status === "estimated" ? n(e.value) : "—");
+  const bar = (value, max, color) => el("div", { class: "bar" }, el("span", { style: { width: `${max > 0 ? Math.max(0, (value / max) * 100) : 0}%`, background: color || COLORS[0] } }));
+  // Every h2 goes through heading(), which also feeds the sidebar, so the table of contents cannot drift from the sections.
+  const toc = [];
+  const heading = (title) => {
+    const id = `sec-${toc.length + 1}`;
+    toc.push({ id, title });
+    return el("h2", { id }, title);
+  };
+  const section = (title, ...body) => el("section", {}, heading(title), ...body);
+  const empty = (text) => el("p", { class: "empty" }, text || "データなし");
+
+  // A table whose rows may carry one proportional bar column.
+  const table = (columns, rows, barCol) => {
+    if (rows.length === 0) return empty();
+    const max = barCol ? Math.max(0, ...rows.map((r) => barCol.value(r) || 0)) : 0;
+    return el(
+      "table",
+      {},
+      el("thead", {}, el("tr", {}, columns.map((c) => el("th", {}, c.label)), barCol ? el("th", {}, barCol.label) : null)),
+      el(
+        "tbody",
+        {},
+        rows.map((r) =>
+          el("tr", {}, columns.map((c) => el("td", { class: c.num ? "num" : "" }, c.cell(r))), barCol ? el("td", { style: { width: "35%" } }, bar(barCol.value(r) || 0, max, barCol.color)) : null),
+        ),
+      ),
+    );
+  };
+
+  const usageCards = (u) => {
+    const card = (label, value, sub) => el("div", { class: "card" }, el("div", { class: "label" }, label), el("div", { class: "value" }, value), sub ? el("div", { class: "sub" }, sub) : null);
+    const cacheRate = u.input > 0 ? `入力の ${((u.cacheRead / u.input) * 100).toFixed(1)}%` : null;
+    return el(
+      "div",
+      { class: "cards" },
+      card("AI クレジット", credits(u.nanoAiu)),
+      card("入力トークン", n(u.input)),
+      card("出力トークン", n(u.output)),
+      card("キャッシュ読み取り", n(u.cacheRead), cacheRate),
+      card("キャッシュ書き込み", n(u.cacheWrite)),
+      card("推論トークン", n(u.reasoning)),
+      card("API 時間", dur(u.apiDurationMs)),
+      card("モデル呼び出し", n(u.calls)),
+    );
+  };
+  const missingNote = (u) => {
+    const m = Object.entries(u.missing || {}).filter(([, v]) => v > 0);
+    return m.length === 0 ? null : el("p", { class: "note" }, el("span", { class: "tag warn" }, "欠測"), " ", m.map(([k, v]) => `${k}: ${v} 件`).join("、"), "（ゼロとして扱っていません）");
+  };
+
+  const usageColumns = [
+    { label: "入力", num: true, cell: (r) => n(r.usage.input) },
+    { label: "出力", num: true, cell: (r) => n(r.usage.output) },
+    { label: "キャッシュ読み取り", num: true, cell: (r) => n(r.usage.cacheRead) },
+    { label: "キャッシュ書き込み", num: true, cell: (r) => n(r.usage.cacheWrite) },
+    { label: "AI クレジット", num: true, cell: (r) => credits(r.usage.nanoAiu) },
+    { label: "呼び出し", num: true, cell: (r) => n(r.usage.calls) },
+  ];
+
+  // Gantt-style lanes over a common time axis.
+  const timeline = (lanes) => {
+    const all = lanes.flatMap((l) => l.segs);
+    if (all.length === 0) return empty();
+    const from = Math.min(...all.map((s) => s.from));
+    const to = Math.max(...all.map((s) => s.to));
+    const span = Math.max(1, to - from);
+    return el(
+      "div",
+      { class: "timeline" },
+      lanes.map((l, i) =>
+        el(
+          "div",
+          { class: "lane" },
+          el("div", {}, l.label),
+          el(
+            "div",
+            { class: "track" },
+            l.segs.map((s) =>
+              el("div", { class: "seg", title: `${time(new Date(s.from).toISOString())} 〜 ${time(new Date(s.to).toISOString())}`, style: { left: `${((s.from - from) / span) * 100}%`, width: `${((s.to - s.from) / span) * 100}%`, background: l.color || COLORS[i % COLORS.length] } }),
+            ),
+          ),
+        ),
+      ),
+      el("div", { class: "axis" }, el("div", {}), el("div", {}, el("span", {}, time(new Date(from).toISOString())), el("span", {}, dur(span)), el("span", {}, time(new Date(to).toISOString())))),
+    );
+  };
+
+  const harnessSection = (h) => {
+    if (!h) return null;
+    const te = h.tokenEstimate || {};
+    const estTag = te.status === "estimated" ? el("span", { class: "tag est" }, `推定 ${te.tokensPerByte.toFixed(3)} トークン/バイト`) : el("span", { class: "tag warn" }, `推定不可: ${te.reason || "不明"}`);
+    const subagents = [...(h.subagents || [])].sort((a, b) => b.durationMs - a.durationMs);
+    const hooks = [...(h.hooks || [])].sort((a, b) => b.durationMs - a.durationMs);
+    const skills = [...(h.skills || [])].sort((a, b) => b.injected.chars - a.injected.chars);
+    const scripts = [...(h.scripts || [])].sort((a, b) => b.durationMs - a.durationMs);
+    const ins = h.instructions || {};
+    return section(
+      "ハーネス別",
+      el("h3", {}, "サブエージェント ", el("span", { class: "tag exact" }, "実測")),
+      table(
+        [
+          { label: "名前", cell: (r) => r.name },
+          { label: "回数", num: true, cell: (r) => n(r.runs) },
+          { label: "所要時間", num: true, cell: (r) => dur(r.durationMs) },
+          { label: "入力", num: true, cell: (r) => n(r.tokens.input) },
+          { label: "AI クレジット", num: true, cell: (r) => credits(r.tokens.nanoAiu) },
+        ],
+        subagents,
+        { label: "所要時間", value: (r) => r.durationMs, color: COLORS[3] },
+      ),
+      el("h3", {}, "フック ", el("span", { class: "tag exact" }, "時間は実測"), " ", estTag),
+      table(
+        [
+          { label: "イベント", cell: (r) => r.event },
+          { label: "回数", num: true, cell: (r) => n(r.runs) },
+          { label: "失敗", num: true, cell: (r) => n(r.failures) },
+          { label: "合計時間", num: true, cell: (r) => dur(r.durationMs) },
+          { label: "平均/回", num: true, cell: (r) => dur(r.avgMs) },
+          { label: "注入（推定トークン）", num: true, cell: (r) => est(r.injected.tokens) },
+        ],
+        hooks,
+        { label: "合計時間", value: (r) => r.durationMs, color: COLORS[2] },
+      ),
+      el("h3", {}, "スキル ", estTag),
+      table(
+        [
+          { label: "名前", cell: (r) => r.name },
+          { label: "読み込み", num: true, cell: (r) => n(r.loads) },
+          { label: "文字数", num: true, cell: (r) => n(r.injected.chars) },
+          { label: "推定トークン", num: true, cell: (r) => est(r.injected.tokens) },
+        ],
+        skills,
+        { label: "文字数", value: (r) => r.injected.chars, color: COLORS[1] },
+      ),
+      el("h3", {}, "スクリプト ", el("span", { class: "tag exact" }, "時間は実測"), " ", estTag),
+      table(
+        [
+          { label: "スクリプト", cell: (r) => r.name },
+          { label: "種別", cell: (r) => r.kind },
+          { label: "回数", num: true, cell: (r) => n(r.runs) },
+          { label: "失敗", num: true, cell: (r) => n(r.failures) },
+          { label: "合計時間", num: true, cell: (r) => dur(r.durationMs) },
+          { label: "返却（推定トークン）", num: true, cell: (r) => est(r.result.tokens) },
+        ],
+        scripts,
+        { label: "合計時間", value: (r) => r.durationMs, color: COLORS[0] },
+      ),
+      el("h3", {}, "常時読み込みの指示"),
+      ins.status === "exact"
+        ? el("p", {}, el("span", { class: "tag exact" }, "実測"), ` システム ${n(ins.systemTokens)} トークン / ツール定義 ${n(ins.toolDefinitionsTokens)} トークン`)
+        : el("p", { class: "note" }, el("span", { class: "tag warn" }, "取得不可"), " ", ins.reason || ""),
+    );
+  };
+
+  // Cumulative work time per category (no wall-clock comparison); tests also show runs and average per run.
+  const timeSection = (rows) => {
+    if (!Array.isArray(rows) || rows.length === 0) return null;
+    const total = rows.reduce((a, r) => a + r.ms, 0);
+    const tests = rows.filter((r) => r.id === "ut" || r.id === "test");
+    return section(
+      "時間内訳（延べ作業時間）",
+      table(
+        [
+          { label: "分類", cell: (r) => r.label },
+          { label: "延べ時間", num: true, cell: (r) => dur(r.ms) },
+          { label: "比率", num: true, cell: (r) => (total > 0 ? `${((r.ms / total) * 100).toFixed(1)}%` : "—") },
+        ],
+        rows,
+        { label: "時間", value: (r) => r.ms, color: COLORS[4] },
+      ),
+      el("h3", {}, "テスト"),
+      table(
+        [
+          { label: "分類", cell: (r) => r.label },
+          { label: "回数", num: true, cell: (r) => n(r.runs) },
+          { label: "平均/回", num: true, cell: (r) => dur(r.avgMs) },
+          { label: "合計時間", num: true, cell: (r) => dur(r.ms) },
+        ],
+        tests,
+      ),
+    );
+  };
+
+  const summaryBody = (s) => {
+    if (!s) return [empty("集計がありません")];
+    // Cache read/write are taken as part of input and reasoning as part of output, so nothing is counted twice.
+    const t = s.totals;
+    const uncached = Math.max(0, (t.input || 0) - (t.cacheRead || 0) - (t.cacheWrite || 0));
+    const parts = [
+      ["入力（キャッシュ外）", uncached, COLORS[0]],
+      ["キャッシュ読み取り", t.cacheRead || 0, COLORS[1]],
+      ["キャッシュ書き込み", t.cacheWrite || 0, COLORS[2]],
+      ["出力（推論を含む）", t.output || 0, COLORS[3]],
+    ];
+    const total = parts.reduce((a, [, v]) => a + v, 0);
+    return [
+      usageCards(t),
+      missingNote(t),
+      timeSection(s.time),
+      section(
+        "トークン構成",
+        el("p", { class: "note" }, "キャッシュ読み取り・書き込みは入力の内数、推論は出力の内数として描いています（報告元によっては内数でない場合があります）。比率の目安としてご覧ください。"),
+        el("div", { class: "stack" }, parts.map(([label, v, c]) => el("span", { title: label, style: { width: `${total > 0 ? (v / total) * 100 : 0}%`, background: c } }))),
+        el("div", { class: "legend" }, parts.map(([label, , c]) => el("span", {}, el("i", { style: { background: c } }), label))),
+      ),
+      section(
+        "モデル別",
+        table([{ label: "モデル", cell: (r) => r.model || "不明" }, { label: "effort", cell: (r) => r.effort || "—" }, ...usageColumns], s.byModel || [], { label: "入力", value: (r) => r.usage.input }),
+      ),
+      section("エージェント別", table([{ label: "エージェント", cell: (r) => r.agent }, ...usageColumns], [...(s.byAgent || [])].sort((a, b) => b.usage.input - a.usage.input), { label: "入力", value: (r) => r.usage.input, color: COLORS[3] })),
+      harnessSection(s.harness),
+    ];
+  };
+
+  const ms = (iso) => Date.parse(iso);
+  const kindLabel = { session: "セッション", ticket: "チケット", stage: "ステージ" }[report.kind] || report.kind || "レポート";
+  const title = report.kind === "ticket" ? `#${report.id}` : String(report.id ?? "");
+  document.title = `${kindLabel} ${title} - トークン計測レポート`;
+  const s = report.summary;
+  // The aggregation window (ticket/stage) when there is one, otherwise the session's own range.
+  const windows = s && s.window ? (Array.isArray(s.window) ? s.window : [s.window]) : [];
+  const period = windows.length > 0 ? windows.map((w) => `${time(w.from)} 〜 ${time(w.to)}`).join("、") : `${time(s && s.session.from)} 〜 ${time(s && s.session.to)}`;
+  app.append(
+    el("h1", {}, `${kindLabel} ${title}`),
+    el("p", { class: "meta" }, `集計期間: ${period} ／ セッション ${s ? s.session.ids.length : 0} 件 ／ 使用記録 ${s ? n(s.coverage.usageRecords) : "—"} 件 ／ 保存: ${time(report.savedAt)}`),
+  );
+
+  if (report.kind === "ticket") {
+    const iv = report.interval || {};
+    app.append(
+      section(
+        "区間",
+        el("p", {}, `${time(iv.from)} 〜 ${iv.to ? time(iv.to) : "未完了"} `, el("span", { class: "tag" }, iv.status === "open" ? "進行中" : "完了"), iv.derived ? el("span", { class: "tag est" }, "子チケットから導出") : null, report.strict ? el("span", { class: "tag" }, "--strict") : null),
+        iv.overlaps && iv.overlaps.length ? el("p", { class: "note" }, `重なるチケット: ${iv.overlaps.map((x) => `#${x}`).join("、")}`) : null,
+      ),
+    );
+    if (Array.isArray(report.breakdown)) {
+      const rows = report.breakdown;
+      app.append(
+        section(
+          "子チケット別の内訳",
+          timeline(rows.map((p, i) => ({ label: p.id === "(rest)" ? "（残り）" : `#${p.id}`, color: COLORS[i % COLORS.length], segs: [{ from: ms(p.from), to: ms(p.to) }] }))),
+          table(
+            [
+              { label: "チケット", cell: (r) => (r.id === "(rest)" ? "（残り）" : `#${r.id}`) },
+              { label: "区間", cell: (r) => (r.own ? "自身の開始" : "導出") },
+              { label: "時間", num: true, cell: (r) => dur(ms(r.to) - ms(r.from)) },
+              { label: "入力", num: true, cell: (r) => n(r.summary.totals.input) },
+              { label: "AI クレジット", num: true, cell: (r) => credits(r.summary.totals.nanoAiu) },
+              { label: "呼び出し", num: true, cell: (r) => n(r.summary.totals.calls) },
+              { label: "重なり", cell: (r) => (r.overlaps.length ? r.overlaps.map((x) => `#${x}`).join(" ") : "") },
+            ],
+            rows,
+            { label: "AI クレジット", value: (r) => r.summary.totals.nanoAiu, color: COLORS[1] },
+          ),
+          report.outside && report.outside.length ? el("p", { class: "note" }, el("span", { class: "tag warn" }, "区間外"), ` ${report.outside.map((x) => `#${x}`).join("、")} は親チケットの区間外のため 0 件です`) : null,
+        ),
+      );
+    }
+    if (Array.isArray(report.sessions)) {
+      app.append(
+        section(
+          "セッション別",
+          table(
+            [
+              { label: "セッション", cell: (r) => String(r.id).slice(0, 8) },
+              { label: "区切りを実行", cell: (r) => (r.boundary ? "はい" : "並行") },
+              { label: "入力", num: true, cell: (r) => n(r.totals.input) },
+              { label: "AI クレジット", num: true, cell: (r) => credits(r.totals.nanoAiu) },
+              { label: "呼び出し", num: true, cell: (r) => n(r.totals.calls) },
+            ],
+            report.sessions,
+            { label: "入力", value: (r) => r.totals.input },
+          ),
+        ),
+      );
+    }
+  }
+
+  if (report.kind === "stage" && Array.isArray(report.occurrences)) {
+    const rows = report.occurrences;
+    app.append(
+      section(
+        "実行回",
+        timeline(rows.map((o, i) => ({ label: `${i + 1} 回目`, color: COLORS[i % COLORS.length], segs: [{ from: ms(o.interval.from), to: o.interval.to ? ms(o.interval.to) : ms(report.savedAt || o.interval.from) }] }))),
+        table(
+          [
+            { label: "回", cell: (r) => `${rows.indexOf(r) + 1}` },
+            { label: "開始", cell: (r) => time(r.interval.from) },
+            { label: "終了", cell: (r) => (r.interval.to ? time(r.interval.to) : "未完了") },
+            { label: "入力", num: true, cell: (r) => n(r.summary.totals.input) },
+            { label: "AI クレジット", num: true, cell: (r) => credits(r.summary.totals.nanoAiu) },
+          ],
+          rows,
+          { label: "AI クレジット", value: (r) => r.summary.totals.nanoAiu, color: COLORS[1] },
+        ),
+      ),
+    );
+  }
+
+  app.append(heading("合計"), ...summaryBody(s).filter(Boolean));
+
+  const nav = document.getElementById("toc");
+  if (nav) {
+    const links = toc.map((t) => el("a", { href: `#${t.id}` }, t.title));
+    nav.append(...links);
+    // Highlight the section nearest the top of the viewport; skipped where IntersectionObserver is unavailable.
+    if (typeof IntersectionObserver === "function") {
+      const byId = new Map(toc.map((t, i) => [t.id, links[i]]));
+      const seen = new Set();
+      const mark = () => {
+        const first = toc.find((t) => seen.has(t.id));
+        for (const [id, a] of byId) a.className = first && first.id === id ? "active" : "";
+      };
+      const io = new IntersectionObserver((entries) => {
+        for (const e of entries) (e.isIntersecting ? seen.add(e.target.id) : seen.delete(e.target.id));
+        mark();
+      }, { rootMargin: "0px 0px -70% 0px" });
+      for (const t of toc) { const h = document.getElementById(t.id); if (h) io.observe(h); }
+    }
+  }
+})();
+</script>
+</body>
+</html>
