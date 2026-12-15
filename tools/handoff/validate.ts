@@ -1,7 +1,8 @@
-// Validate a handoff file: bun tools/handoff/validate.ts <request|result> <file.json> [--request <request.json>]
+// Validate a handoff file: bun tools/handoff/validate.ts <request|result> <file.json> [--request <request.json>] [--ready]
 // Also: bun tools/handoff/validate.ts dir <main-checkout> prints the handoff directory (temp/handoff of the main checkout).
 // Prints one JSON line { pass, kind, errors }; exit code 0 = valid, 1 = invalid or unreadable.
 // With --request, a result is also checked against the request's scope and escalation limits.
+// With --ready, a request must also carry refs and a spec (api, tests, loop): the contract for Haiku (docs/agent-routing.md).
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { checkEscalation, checkScope, handoffDir, validateRequest, validateResult } from "./handoff.ts";
@@ -22,10 +23,10 @@ function readJson(path: string): { value?: unknown; error?: string } {
   }
 }
 
-export function validateFile(kind: Kind, path: string, requestPath?: string): string[] {
+export function validateFile(kind: Kind, path: string, requestPath?: string, ready = false): string[] {
   const file = readJson(path);
   if (file.error) return [file.error];
-  if (kind === "request") return validateRequest(file.value);
+  if (kind === "request") return validateRequest(file.value, { ready });
   const errors = validateResult(file.value);
   if (requestPath === undefined || errors.length > 0) return errors;
   // A blocked result may report that the request itself was unusable, so it never depends on the request.
@@ -40,38 +41,38 @@ export function validateFile(kind: Kind, path: string, requestPath?: string): st
   return [...checkScope(typedReq, res), ...checkEscalation(typedReq, res)];
 }
 
-const USAGE = "usage: validate.ts dir <main-checkout> | validate.ts <request|result> <file.json> [--request <request.json>] (--request only with result; a blocked result stays valid when the request is invalid)";
+const USAGE = "usage: validate.ts dir <main-checkout> | validate.ts <request|result> <file.json> [--request <request.json>] [--ready] (--request only with result; --ready only with request: Haiku-ready fields required; a blocked result stays valid when the request is invalid)";
 
 function fail(kind: string | null, error: string): never {
   console.log(JSON.stringify({ pass: false, kind, errors: [error] }));
   process.exit(1);
 }
 
-function parse(): { request?: string; positionals: string[] } {
+function parse(): { request?: string; ready: boolean; positionals: string[] } {
   try {
-    const { values, positionals } = parseArgs({ options: { request: { type: "string" } }, allowPositionals: true });
-    return { request: values.request, positionals };
+    const { values, positionals } = parseArgs({ options: { request: { type: "string" }, ready: { type: "boolean" } }, allowPositionals: true });
+    return { request: values.request, ready: values.ready === true, positionals };
   } catch (e) {
     return fail(null, `${USAGE}: ${(e as Error).message}`);
   }
 }
 
 if (import.meta.main) {
-  const { request, positionals } = parse();
+  const { request, ready, positionals } = parse();
   const [kind, path] = positionals;
   if (kind === "dir") {
     try {
-      if (positionals.length !== 2 || request !== undefined) throw new Error(USAGE);
+      if (positionals.length !== 2 || request !== undefined || ready) throw new Error(USAGE);
       console.log(JSON.stringify({ pass: true, kind, errors: [], dir: handoffDir(path) }));
       process.exit(0);
     } catch (e) {
       fail(kind, (e as Error).message);
     }
   }
-  if ((kind !== "request" && kind !== "result") || !path || positionals.length > 2 || (kind === "request" && request !== undefined)) {
+  if ((kind !== "request" && kind !== "result") || !path || positionals.length > 2 || (kind === "request" && request !== undefined) || (kind === "result" && ready)) {
     fail(kind ?? null, USAGE);
   }
-  const errors = validateFile(kind, path, request);
+  const errors = validateFile(kind, path, request, ready);
   console.log(JSON.stringify({ pass: errors.length === 0, kind, errors }));
   process.exit(errors.length === 0 ? 0 : 1);
 }

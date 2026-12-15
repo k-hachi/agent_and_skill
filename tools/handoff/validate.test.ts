@@ -26,6 +26,17 @@ test("cli: a valid request exits 0 with one JSON line", () => {
   expect(r.out).toEqual({ pass: true, kind: "request", errors: [] });
 });
 
+test("cli: --ready requires the Haiku-ready fields on a request", () => {
+  const plain = tmpFile("p.json", JSON.stringify(request));
+  const bad = run(["request", plain, "--ready"]);
+  expect(bad.code).toBe(1);
+  expect(bad.out.errors).toContain("spec: required for a ready (Haiku) request");
+  const spec = { api: ["fn f() @tools/a.ts"], tests: ["a::tests::f"], deps: [], loop: "bun test tools/a" };
+  const ok = run(["request", tmpFile("q.json", JSON.stringify({ ...request, refs: [{ path: "tools/a.ts" }], spec })), "--ready"]);
+  expect(ok.code).toBe(0);
+  expect(run(["result", tmpFile("rr.json", JSON.stringify(result)), "--ready"]).code).toBe(1);
+});
+
 test("cli: an invalid result exits 1 and lists the errors", () => {
   const r = run(["result", tmpFile("r.json", JSON.stringify({ ...result, status: "ok" }))]);
   expect(r.code).toBe(1);

@@ -57,7 +57,24 @@ function checkLines(lines: unknown): boolean {
   return m !== null && Number(m[1]) >= 1 && (m[2] === undefined || Number(m[1]) <= Number(m[2]));
 }
 
-export function validateRequest(input: unknown): string[] {
+function isTextList(v: unknown, nonEmpty: boolean): v is string[] {
+  return Array.isArray(v) && (!nonEmpty || v.length > 0) && v.every(isText);
+}
+
+function checkSpec(spec: unknown, ready: boolean): string[] {
+  if (!isObj(spec)) return ["spec: must be an object"];
+  const errors: string[] = [];
+  if (!isTextList(spec.api, false)) errors.push("spec.api: must be an array of non-empty strings");
+  else if (ready && spec.api.length === 0) errors.push("spec.api: ready request needs at least one signature");
+  if (!isTextList(spec.tests, true)) errors.push("spec.tests: must be a non-empty array of non-empty strings");
+  if (!isTextList(spec.deps, false)) errors.push("spec.deps: must be an array of non-empty strings");
+  if (!isText(spec.loop)) errors.push("spec.loop: must be a non-empty string");
+  errors.push(...unknownFields(spec, ["api", "tests", "deps", "loop"], "spec."));
+  return errors;
+}
+
+// ready = a request for the cheap executor (Haiku): every decision is already in the request.
+export function validateRequest(input: unknown, opts: { ready?: boolean } = {}): string[] {
   if (!isObj(input)) return ["root: must be an object"];
   const errors: string[] = [];
   if (!isInt(input.ticket, 1, Number.MAX_SAFE_INTEGER)) errors.push("ticket: must be a positive integer");
@@ -71,6 +88,7 @@ export function validateRequest(input: unknown): string[] {
 
   if (!Array.isArray(input.refs)) errors.push("refs: must be an array");
   else {
+    if (opts.ready && input.refs.length === 0) errors.push("refs: ready request needs at least one ref");
     input.refs.forEach((ref, i) => {
       const at = `refs[${i}]`;
       if (!isObj(ref)) return void errors.push(`${at}: must be an object`);
@@ -80,6 +98,9 @@ export function validateRequest(input: unknown): string[] {
     });
   }
 
+  if (input.spec !== undefined) errors.push(...checkSpec(input.spec, opts.ready === true));
+  else if (opts.ready) errors.push("spec: required for a ready (Haiku) request");
+
   if (!isObj(input.limits)) errors.push("limits: must be an object");
   else {
     if (!isInt(input.limits.minutes, 1, 10)) errors.push("limits.minutes: must be an integer from 1 to 10");
@@ -87,7 +108,7 @@ export function validateRequest(input: unknown): string[] {
     errors.push(...unknownFields(input.limits, ["minutes", "retries"], "limits."));
   }
 
-  errors.push(...unknownFields(input, ["ticket", "goal", "verify", "scope", "worktree", "refs", "limits"]));
+  errors.push(...unknownFields(input, ["ticket", "goal", "verify", "scope", "worktree", "refs", "spec", "limits"]));
   // The request is paths and short text only; a large one means context is being pasted instead of referenced.
   const bytes = new TextEncoder().encode(JSON.stringify(input)).length;
   if (bytes > MAX_REQUEST_BYTES) errors.push(`root: request is larger than ${MAX_REQUEST_BYTES} bytes (pass refs, not content)`);

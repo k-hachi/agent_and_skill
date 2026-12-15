@@ -143,6 +143,27 @@ test("handoff files live in temp/handoff of the main checkout (single definition
   expect(() => handoffDir("relative/dir")).toThrow();
 });
 
+const spec = { api: ["fn parse(b: &[u8]) -> Eocd @crates/viewer-core/src/zip/eocd.rs"], tests: ["zip::eocd::tests::finds_eocd"], deps: [], loop: "cargo test -p viewer-core -q zip::eocd::tests::" };
+
+test("request: spec is optional but checked when present", () => {
+  expect(validateRequest({ ...request, spec })).toEqual([]);
+  expect(validateRequest({ ...request, spec: { ...spec, tests: [] } })).toContain("spec.tests: must be a non-empty array of non-empty strings");
+  expect(validateRequest({ ...request, spec: { ...spec, loop: " " } })).toContain("spec.loop: must be a non-empty string");
+  expect(validateRequest({ ...request, spec: { ...spec, api: [1] } })).toContain("spec.api: must be an array of non-empty strings");
+  expect(validateRequest({ ...request, spec: { ...spec, deps: "x" } })).toContain("spec.deps: must be an array of non-empty strings");
+  expect(validateRequest({ ...request, spec: { ...spec, body: 1 } })).toContain("spec.body: unknown field");
+  expect(validateRequest({ ...request, spec: 1 })).toContain("spec: must be an object");
+});
+
+test("request: ready mode (Haiku) needs refs, a spec with api and tests", () => {
+  const ready = { ...request, spec };
+  expect(validateRequest(ready, { ready: true })).toEqual([]);
+  expect(validateRequest(request, { ready: true })).toContain("spec: required for a ready (Haiku) request");
+  expect(validateRequest({ ...ready, refs: [] }, { ready: true })).toContain("refs: ready request needs at least one ref");
+  expect(validateRequest({ ...ready, spec: { ...spec, api: [] } }, { ready: true })).toContain("spec.api: ready request needs at least one signature");
+  expect(validateRequest({ ...request, refs: [] })).toEqual([]);
+});
+
 test("result: escalate with a request needs exhausted retries or exceeded minutes", () => {
   const esc = { ...result, status: "escalate", commit: undefined, verify: [{ command: "x", exitCode: 1 }] };
   const req = { limits: { minutes: 10, retries: 2 }, scope: ["tools/"] };

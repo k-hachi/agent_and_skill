@@ -1,0 +1,3 @@
+#!/bin/sh
+# Last line of defence before publishing: scan every tracked file.
+exec bun tools/security/scan-files.ts --tracked

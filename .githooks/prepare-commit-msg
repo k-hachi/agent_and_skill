@@ -1,0 +1,3 @@
+#!/bin/sh
+# Adds "Refs #<n>" to commit messages on ticket branches t/<n>-*.
+exec bun tools/git-hooks/prepare-commit-msg.ts "$1"

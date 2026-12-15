@@ -1,0 +1,3 @@
+#!/bin/sh
+# Blocks commits that contain secrets (AWS keys, account ids, tokens, key files).
+exec bun tools/security/scan-files.ts --staged
