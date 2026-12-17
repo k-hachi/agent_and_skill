@@ -14,7 +14,7 @@ const SCOPE_ERROR = "scope: must be a non-empty array of relative paths";
 
 beforeEach(() => {
   root = mkdtempSync(path.join(tmpdir(), "start-ticket-"));
-  main = path.join(root, "main-checkout");
+  main = path.join(root, "sample");
   mkdirSync(main, { recursive: true });
   ghCalls = [];
   gitCalls = [];
@@ -69,11 +69,11 @@ test("parseCli reads the issue number and --base (default main)", () => {
 });
 
 test("startTicket reads the issue, creates the branch and worktree, and writes a request skeleton", () => {
-  const result = startTicket(18, "main", { gh: fakeGh(issue("H-08: Start Ticket", GOOD_BODY)), git: fakeGit });
+  const result = startTicket(18, "main", { repo: "example-org/sample", gh: fakeGh(issue("H-08: Start Ticket", GOOD_BODY)), git: fakeGit });
 
-  expect(ghCalls).toEqual([["issue", "view", "18", "--json", "title,body"]]);
+  expect(ghCalls).toEqual([["issue", "view", "18", "--repo", "example-org/sample", "--json", "title,body"]]);
   expect(result.branch).toBe("t/18-h-08-start-ticket");
-  expect(result.worktree).toBe(path.resolve(main, "..", "project-wt", "18"));
+  expect(result.worktree).toBe(path.resolve(main, "..", "sample-wt", "18"));
   expect(path.isAbsolute(result.worktree)).toBe(true);
   expect(result.worktree.split(/[\\/]/)).not.toContain("..");
   expect(gitCalls).toContainEqual(["worktree", "add", "-b", "t/18-h-08-start-ticket", result.worktree, "main"]);
@@ -94,15 +94,15 @@ test("startTicket reads the issue, creates the branch and worktree, and writes a
 });
 
 test("startTicket falls back to the ticket slug when the title has no ASCII letters or digits", () => {
-  const result = startTicket(7, "main", { gh: fakeGh(issue("日本語", GOOD_BODY)), git: fakeGit });
+  const result = startTicket(7, "main", { repo: "example-org/sample", gh: fakeGh(issue("日本語", GOOD_BODY)), git: fakeGit });
   expect(result.branch).toBe("t/7-ticket");
 });
 
 test("startTicket lists missing body fields, exits before creating anything", () => {
   const noGoal = "Verify: `bun test`\n";
-  expect(() => startTicket(18, "main", { gh: fakeGh(issue("T", noGoal)), git: fakeGit })).toThrow("missing: goal");
-  expect(() => startTicket(18, "main", { gh: fakeGh(issue("T", "Goal: x\n")), git: fakeGit })).toThrow("missing: verify");
-  expect(() => startTicket(18, "main", { gh: fakeGh(issue("T", null)), git: fakeGit })).toThrow("goal, verify");
+  expect(() => startTicket(18, "main", { repo: "example-org/sample", gh: fakeGh(issue("T", noGoal)), git: fakeGit })).toThrow("missing: goal");
+  expect(() => startTicket(18, "main", { repo: "example-org/sample", gh: fakeGh(issue("T", "Goal: x\n")), git: fakeGit })).toThrow("missing: verify");
+  expect(() => startTicket(18, "main", { repo: "example-org/sample", gh: fakeGh(issue("T", null)), git: fakeGit })).toThrow("goal, verify");
 
   expect(gitCalls.filter((c) => c[0] === "worktree" && c[1] === "add")).toEqual([]);
   expect(existsSync(path.join(main, "temp"))).toBe(false);
@@ -113,14 +113,14 @@ test("startTicket refuses to overwrite an existing request file before creating 
   const existing = path.join(main, "temp", "handoff", "18.request.json");
   writeFileSync(existing, "{}");
 
-  expect(() => startTicket(18, "main", { gh: fakeGh(issue("T", GOOD_BODY)), git: fakeGit })).toThrow("already exists");
+  expect(() => startTicket(18, "main", { repo: "example-org/sample", gh: fakeGh(issue("T", GOOD_BODY)), git: fakeGit })).toThrow("already exists");
   expect(gitCalls.filter((c) => c[0] === "worktree" && c[1] === "add")).toEqual([]);
   expect(readFileSync(existing, "utf-8")).toBe("{}");
 });
 
 test("startTicket rejects an option-like or unsafe base and a bad issue number before calling gh", () => {
-  expect(() => startTicket(18, "--upload-pack=x", { gh: fakeGh(issue("T", GOOD_BODY)), git: fakeGit })).toThrow("base");
-  expect(() => startTicket(18, "a..b", { gh: fakeGh(issue("T", GOOD_BODY)), git: fakeGit })).toThrow("base");
-  expect(() => startTicket(0, "main", { gh: fakeGh(issue("T", GOOD_BODY)), git: fakeGit })).toThrow("issue");
+  expect(() => startTicket(18, "--upload-pack=x", { repo: "example-org/sample", gh: fakeGh(issue("T", GOOD_BODY)), git: fakeGit })).toThrow("base");
+  expect(() => startTicket(18, "a..b", { repo: "example-org/sample", gh: fakeGh(issue("T", GOOD_BODY)), git: fakeGit })).toThrow("base");
+  expect(() => startTicket(0, "main", { repo: "example-org/sample", gh: fakeGh(issue("T", GOOD_BODY)), git: fakeGit })).toThrow("issue");
   expect(ghCalls).toEqual([]);
 });

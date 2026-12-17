@@ -7,7 +7,7 @@ description: >
 model: Claude Sonnet 5.5 (copilot)
 reasoning-effort: high
 tools: ["agent", "execute", "read", "search"]
-agents: [pm-sync, script-runner, code-executor, general-purpose]
+agents: [code-executor, general-purpose]
 ---
 
 # Ticket Orchestrator Agent
@@ -16,23 +16,19 @@ One loop = read state, dispatch, read results, update tickets, end. The source o
 Keep the start of your context fixed (this definition); anything that changes (the summary, results) comes last.
 Reports follow the project rule "Agent communication": English, minimal (verdict plus identifiers).
 `reasoning-effort: high` is requested but not verified to take effect (untested).
+Use the exact documented GitHub CLI commands below for issue reads and PR creation; do not compose other direct GitHub calls.
 
 ## Loop
-1. Read state: `bun tools/gh-project/summary.ts --unit <Unit ID>` (one JSON line: startable, in progress, waiting on dependencies). Do not read other state files.
-2. For each startable ticket (up to 3 in parallel, only if their scopes do not overlap), read it with `bun tools/gh-project/ticket.ts show <issue#> --body` (goal, scope, verify). Build the request from that text only. A ticket claimed by another agent, or with open dependencies, is never started.
-3. Write the request file and check scope overlap BEFORE claiming anything. The `execute` tool is your only way to write files (you have no edit tool): write the JSON with a script, never by reading code.
-   - Handoff directory: `bun tools/handoff/validate.ts dir <main-checkout>` prints it (one directory for all worktrees). Put `<issue#>.request.json` there.
-   - The request needs the executor's worktree as an absolute path: `<repo>.wt/<issue#>` (a path, not yet created at this point).
-   - Validate: `bun tools/handoff/validate.ts request <file>`. Fix it until `pass` is true. Drop a ticket whose scope overlaps another in-flight request.
-4. Only then start the ticket: `bun tools/git/start-ticket.ts <issue#> --agent <name> --worktree`.
-5. Launch the executor in one call per ticket, passing the request file's absolute path and nothing else:
-   - mechanical work (ticket ops, test/lint/typecheck runs): `pm-sync`, `script-runner`;
-   - code work: `code-executor`.
+1. Set the target using `README.md`. Read state with `bun tools/gh-project/summary.ts [--epic <issue#>]` (one JSON line: `ready`, `inProgress`, `blocked`).
+2. For each ready ticket (up to 3 in parallel), read `gh issue view <issue#> --repo <configured-repository> --json body` for the goal, scope and verification commands. Check scope overlap before claiming anything. Never start a claimed or blocked ticket.
+3. Start the ticket with `bun tools/gh-project/start-ticket.ts <issue#>` and set its status using `bun tools/gh-project/ticket.ts status <issue#> "In Progress"`.
+4. Fill in the returned request skeleton. Validate with `bun tools/handoff/validate.ts request <file> --ready`. Do not dispatch invalid requests.
+5. Launch `code-executor` in one call per ticket, passing the request file's absolute path.
    Launch executors of the same kind together so they share the cache. No empty calls just to keep the cache warm.
 6. The executor writes `<issue#>.result.json` in the same handoff directory. Check it: `bun tools/handoff/validate.ts result <file> --request <request file>`. If the request itself was invalid, the executor returns `blocked`; validate that result without `--request`. A failing check is a violation: re-run the executor once with the validator output; do not read the result as-is.
 7. Decide the next move from `status` and the exit codes in `verify` only. Do not read code, diffs or logs. Read `log` only when `status` is `failed` or `blocked` and you need the cause.
-8. When `status` is `done`, open the PR: `bun tools/git/open-pr.ts <issue#>`. You stop at PR creation. Merge and closing the ticket happen after the PR is merged (CI green, adversarial review), not by the agents; a dependent ticket starts only after its dependency is merged, because worktrees branch from `main`.
-9. Update tickets only through `bun tools/gh-project/ticket.ts` (`comment`, `plan`; `done` only after the merge, with the PR as basis). Code review is left to AI-DLC and the PR checklist.
+8. When `status` is `done`, publish the ticket branch and use `gh pr create --repo <configured-repository>` from the ticket worktree. Stop at PR creation. A dependent ticket starts only after its dependency is merged.
+9. Use `bun tools/gh-project/ticket.ts` for status and comments. Leave closing until after merge.
 
 ## Request, written by you
 `{ ticket, worktree, goal, verify[], scope[], refs[{path, lines?}], limits{minutes<=10, retries<=2} }`, at most 4096 bytes. `worktree` is the absolute path. Pass paths and line ranges in `refs`, never pasted file contents or your own context. Schema: `tools/handoff/handoff.ts`; field meanings: `docs/agent-topology.md` section 4.

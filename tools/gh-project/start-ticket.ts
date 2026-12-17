@@ -1,11 +1,11 @@
 // Start a ticket: bun tools/gh-project/start-ticket.ts <issue#> [--base main]
-// Creates branch t/<n>-<slug> and a worktree at ../project-wt/<n>, then writes a request skeleton to the handoff dir.
+// Creates branch t/<n>-<slug> and a sibling worktree, then writes a request skeleton to the handoff dir.
 // A body without its Goal: or Verify: line exits 1 before anything is created.
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { handoffDir, validateRequest } from "../handoff/handoff.ts";
-import { ghRunner, type Runner } from "./gh.ts";
+import { ghRunner, projectTarget, type Runner } from "./gh.ts";
 
 export type GitRunner = (args: string[]) => string;
 
@@ -15,7 +15,7 @@ export const gitRunner: GitRunner = (args) => {
   return r.stdout.toString().trim();
 };
 
-export type Deps = { gh: Runner; git: GitRunner };
+export type Deps = { repo: string; gh: Runner; git: GitRunner };
 
 export type Started = { branch: string; worktree: string; requestFile: string };
 
@@ -68,7 +68,7 @@ export function startTicket(issueNo: number, base: string, deps: Deps): Started 
   const n = parseIssue(issueNo);
   if (!BASE_RE.test(base) || base.includes("..")) throw new Error(`base must be a branch name: ${base}`);
 
-  const data = JSON.parse(deps.gh(["issue", "view", String(n), "--json", "title,body"])) as { title?: unknown; body?: unknown };
+  const data = JSON.parse(deps.gh(["issue", "view", String(n), "--repo", deps.repo, "--json", "title,body"])) as { title?: unknown; body?: unknown };
   const title = typeof data.title === "string" ? data.title : "";
   const body = typeof data.body === "string" ? data.body.replace(/\r\n?/g, "\n") : "";
   const goal = field(body, "Goal");
@@ -83,7 +83,7 @@ export function startTicket(issueNo: number, base: string, deps: Deps): Started 
   if (existsSync(requestFile)) throw new Error(`${requestFile} already exists`);
 
   const branch = `t/${n}-${slugify(title)}`;
-  const worktree = path.resolve(main, "..", "project-wt", String(n));
+  const worktree = path.resolve(main, "..", `${path.basename(main)}-wt`, String(n));
   const skeleton = {
     ticket: n,
     goal: goal as string,
@@ -106,7 +106,7 @@ export function startTicket(issueNo: number, base: string, deps: Deps): Started 
 if (import.meta.main) {
   try {
     const { issue, base } = parseCli(process.argv.slice(2));
-    const started = startTicket(issue, base, { gh: ghRunner, git: gitRunner });
+    const started = startTicket(issue, base, { repo: projectTarget().repo, gh: ghRunner, git: gitRunner });
     console.log(`started #${issue}: branch ${started.branch}, worktree ${started.worktree}, request ${started.requestFile}`);
   } catch (e) {
     console.error((e as Error).message);

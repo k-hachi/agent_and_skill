@@ -2,7 +2,7 @@ import { describe, expect, test, beforeAll, afterAll } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { REPO, type Runner } from "./gh.ts";
+import type { Runner } from "./gh.ts";
 import {
   closeIssue,
   commentIssue,
@@ -11,6 +11,9 @@ import {
   runCli,
   setStatus,
 } from "./ticket.ts";
+
+const target = { repo: "example-org/sample", owner: "example-team", number: 17 };
+const REPO = target.repo;
 
 // Fake Runner: records every call and answers from fixtures keyed by "<group> <verb>".
 function fakeRunner(responses: Record<string, string> = {}) {
@@ -86,18 +89,18 @@ describe("argument parsing", () => {
 describe("setStatus", () => {
   test("looks up the item, project, and field/option ids, then edits the item", () => {
     const { run, calls } = fakeRunner(HAPPY);
-    setStatus(run, 17, "Done");
+    setStatus(target, run, 17, "Done");
     expect(calls).toEqual([
-      ["project", "item-list", "3", "--owner", "k-hachi", "--format", "json", "--limit", "200"],
-      ["project", "view", "3", "--owner", "k-hachi", "--format", "json"],
-      ["project", "field-list", "3", "--owner", "k-hachi", "--format", "json"],
+      ["project", "item-list", "17", "--owner", "example-team", "--format", "json", "--limit", "200"],
+      ["project", "view", "17", "--owner", "example-team", "--format", "json"],
+      ["project", "field-list", "17", "--owner", "example-team", "--format", "json"],
       EDIT_DONE,
     ]);
   });
 
   test("uses the option id for the requested status", () => {
     const { run, calls } = fakeRunner(HAPPY);
-    setStatus(run, 17, "In Progress");
+    setStatus(target, run, 17, "In Progress");
     expect(calls.at(-1)).toContain("opt_prog");
   });
 
@@ -107,38 +110,38 @@ describe("setStatus", () => {
       totalCount: 1,
     });
     const { run, calls } = fakeRunner({ ...HAPPY, "project item-list": items });
-    expect(() => setStatus(run, 17, "Done")).toThrow(/is not on Project #3/);
+    expect(() => setStatus(target, run, 17, "Done")).toThrow(/is not on Project #17/);
     expect(calls.some((c) => c[1] === "item-edit")).toBe(false);
   });
 
   test("fails clearly when the issue is not on the project and does not edit", () => {
     const { run, calls } = fakeRunner(HAPPY);
-    expect(() => setStatus(run, 99, "Done")).toThrow(/issue #99 is not on Project #3/);
+    expect(() => setStatus(target, run, 99, "Done")).toThrow(/issue #99 is not on Project #17/);
     expect(calls.some((c) => c[1] === "item-edit")).toBe(false);
   });
 
   test("fails when the item list is truncated", () => {
     const items = JSON.stringify({ items: [{ id: "PVTI_5", content: { type: "Issue", number: 5, repository: REPO } }], totalCount: 250 });
     const { run } = fakeRunner({ ...HAPPY, "project item-list": items });
-    expect(() => setStatus(run, 17, "Done")).toThrow(/truncated/);
+    expect(() => setStatus(target, run, 17, "Done")).toThrow(/truncated/);
   });
 
   test("fails when the Status option is missing", () => {
     const fields = JSON.stringify({ fields: [{ id: "PVTSSF_status", name: "Status", options: [{ id: "opt_todo", name: "Todo" }] }] });
     const { run, calls } = fakeRunner({ ...HAPPY, "project field-list": fields });
-    expect(() => setStatus(run, 17, "Done")).toThrow(/Status option "Done" not found/);
+    expect(() => setStatus(target, run, 17, "Done")).toThrow(/Status option "Done" not found/);
     expect(calls.some((c) => c[1] === "item-edit")).toBe(false);
   });
 
   test("fails when the Status field is missing", () => {
     const fields = JSON.stringify({ fields: [{ id: "PVTF_title", name: "Title" }] });
     const { run } = fakeRunner({ ...HAPPY, "project field-list": fields });
-    expect(() => setStatus(run, 17, "Done")).toThrow(/no "Status" field/);
+    expect(() => setStatus(target, run, 17, "Done")).toThrow(/no "Status" field/);
   });
 
   test("fails with a clear message on non-JSON gh output", () => {
     const { run } = fakeRunner({ ...HAPPY, "project item-list": "not json" });
-    expect(() => setStatus(run, 17, "Done")).toThrow(/could not parse gh project item-list output/);
+    expect(() => setStatus(target, run, 17, "Done")).toThrow(/could not parse gh project item-list output/);
   });
 });
 
@@ -154,19 +157,19 @@ describe("commentIssue", () => {
 
   test("posts the file as a comment via --body-file", () => {
     const { run, calls } = fakeRunner({ "issue comment": "" });
-    commentIssue(run, 17, body);
+    commentIssue(target, run, 17, body);
     expect(calls).toEqual([["issue", "comment", "17", "--repo", REPO, "--body-file", resolve(body)]]);
   });
 
   test("rejects a missing file without calling gh", () => {
     const { run, calls } = fakeRunner({ "issue comment": "" });
-    expect(() => commentIssue(run, 17, join(dir, "nope.md"))).toThrow(/comment file not found/);
+    expect(() => commentIssue(target, run, 17, join(dir, "nope.md"))).toThrow(/comment file not found/);
     expect(calls).toEqual([]);
   });
 
   test("rejects an empty file without calling gh", () => {
     const { run, calls } = fakeRunner({ "issue comment": "" });
-    expect(() => commentIssue(run, 17, empty)).toThrow(/comment file is empty/);
+    expect(() => commentIssue(target, run, 17, empty)).toThrow(/comment file is empty/);
     expect(calls).toEqual([]);
   });
 });
@@ -174,7 +177,7 @@ describe("commentIssue", () => {
 describe("closeIssue", () => {
   test("sets Status Done first, then closes the issue", () => {
     const { run, calls } = fakeRunner({ ...HAPPY, "issue close": "" });
-    closeIssue(run, 17);
+    closeIssue(target, run, 17);
     expect(calls.map((c) => c.slice(0, 2).join(" "))).toEqual([
       "project item-list",
       "project view",
@@ -188,7 +191,7 @@ describe("closeIssue", () => {
 
   test("does not close when the status update fails", () => {
     const { run, calls } = fakeRunner({ ...HAPPY, "project item-list": JSON.stringify({ items: [], totalCount: 0 }), "issue close": "" });
-    expect(() => closeIssue(run, 17)).toThrow(/is not on Project #3/);
+    expect(() => closeIssue(target, run, 17)).toThrow(/is not on Project #17/);
     expect(calls.some((c) => c[1] === "close")).toBe(false);
   });
 });
@@ -196,7 +199,7 @@ describe("closeIssue", () => {
 describe("runCli", () => {
   test("status dispatches to setStatus", () => {
     const { run, calls } = fakeRunner(HAPPY);
-    expect(runCli(["status", "17", "Done"], run)).toBe("#17 status -> Done");
+    expect(runCli(target, ["status", "17", "Done"], run)).toBe("#17 status -> Done");
     expect(calls.at(-1)).toEqual(EDIT_DONE);
   });
 
@@ -206,7 +209,7 @@ describe("runCli", () => {
     writeFileSync(file, "text");
     try {
       const { run, calls } = fakeRunner({ "issue comment": "" });
-      expect(runCli(["comment", "17", file], run)).toBe("#17 commented");
+      expect(runCli(target, ["comment", "17", file], run)).toBe("#17 commented");
       expect(calls).toEqual([["issue", "comment", "17", "--repo", REPO, "--body-file", resolve(file)]]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -215,27 +218,27 @@ describe("runCli", () => {
 
   test("close dispatches to closeIssue", () => {
     const { run, calls } = fakeRunner({ ...HAPPY, "issue close": "" });
-    expect(runCli(["close", "17"], run)).toBe("#17 closed (Status Done)");
+    expect(runCli(target, ["close", "17"], run)).toBe("#17 closed (Status Done)");
     expect(calls.at(-1)).toEqual(["issue", "close", "17", "--repo", REPO]);
   });
 
   test("status with bad arguments throws before calling gh", () => {
     const { run, calls } = fakeRunner(HAPPY);
-    expect(() => runCli(["status", "17", "Backlog"], run)).toThrow(/invalid status/);
-    expect(() => runCli(["status", "x", "Done"], run)).toThrow(/invalid issue number/);
-    expect(() => runCli(["status", "17"], run)).toThrow(/status expects 2 arguments/);
+    expect(() => runCli(target, ["status", "17", "Backlog"], run)).toThrow(/invalid status/);
+    expect(() => runCli(target, ["status", "x", "Done"], run)).toThrow(/invalid issue number/);
+    expect(() => runCli(target, ["status", "17"], run)).toThrow(/status expects 2 arguments/);
     expect(calls).toEqual([]);
   });
 
   test("close rejects extra arguments", () => {
     const { run, calls } = fakeRunner(HAPPY);
-    expect(() => runCli(["close", "17", "Done"], run)).toThrow(/close expects 1 argument/);
+    expect(() => runCli(target, ["close", "17", "Done"], run)).toThrow(/close expects 1 argument/);
     expect(calls).toEqual([]);
   });
 
   test("unknown or missing command prints usage", () => {
     const { run } = fakeRunner(HAPPY);
-    expect(() => runCli([], run)).toThrow(/unknown or missing command[\s\S]*usage:/);
-    expect(() => runCli(["merge", "17"], run)).toThrow(/unknown or missing command: "merge"/);
+    expect(() => runCli(target, [], run)).toThrow(/unknown or missing command[\s\S]*usage:/);
+    expect(() => runCli(target, ["merge", "17"], run)).toThrow(/unknown or missing command: "merge"/);
   });
 });

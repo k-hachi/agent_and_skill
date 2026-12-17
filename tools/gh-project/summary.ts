@@ -1,7 +1,7 @@
-// Work summary of GitHub Project #3: bun tools/gh-project/summary.ts [--epic <issue number>]
+// Work summary of a GitHub project: bun tools/gh-project/summary.ts [--epic <issue number>]
 // Prints one JSON line { ready, inProgress, blocked }. Pure logic is in summarize(); loadInput() does the gh calls through an injected Runner.
 import { parseArgs } from "node:util";
-import { ghRunner, OWNER, PROJECT_NUMBER, REPO, type Runner } from "./gh.ts";
+import { ghRunner, projectTarget, type ProjectTarget, type Runner } from "./gh.ts";
 
 export type Item = { number: number; status?: string; state?: string; assignees?: string[]; labels?: string[] };
 export type Blocker = { number: number; state: string };
@@ -40,16 +40,17 @@ export function summarize(items: Item[], blockers: Record<number, Blocker[]>, ep
 }
 
 type ItemListJson = {
-  items?: { status?: string; labels?: string[]; assignees?: string[]; content?: { type?: string; number?: number; state?: string } }[];
+  items?: { status?: string; labels?: string[]; assignees?: string[]; content?: { type?: string; number?: number; state?: string; repository?: string } }[];
 };
 
 // Parses `gh project item-list --format json`. Only issues are kept; drafts and pull requests have no issue number to plan with.
-export function parseItems(json: string): Item[] {
+export function parseItems(json: string, repo?: string): Item[] {
   const parsed = JSON.parse(json) as ItemListJson;
   const out: Item[] = [];
   for (const it of parsed.items ?? []) {
     const c = it.content;
     if (c?.type !== "Issue" || !Number.isInteger(c.number)) continue;
+    if (repo !== undefined && c.repository?.toLowerCase() !== repo.toLowerCase()) continue;
     out.push({ number: c.number as number, status: it.status, state: c.state, assignees: it.assignees, labels: it.labels });
   }
   return out;
@@ -60,18 +61,18 @@ function parseBlockers(json: string): Blocker[] {
 }
 
 // Reads the project and, with an epic, its sub-issues. Blockers are fetched only for open Todo issues, the only ones summarize() looks at.
-export function loadInput(run: Runner, epic?: number): { items: Item[]; blockers: Record<number, Blocker[]>; epicChildren?: number[] } {
-  const items = parseItems(run(["project", "item-list", String(PROJECT_NUMBER), "--owner", OWNER, "--format", "json", "--limit", "200"]));
+export function loadInput(target: ProjectTarget, run: Runner, epic?: number): { items: Item[]; blockers: Record<number, Blocker[]>; epicChildren?: number[] } {
+  const items = parseItems(run(["project", "item-list", String(target.number), "--owner", target.owner, "--format", "json", "--limit", "200"]), target.repo);
   const epicChildren =
     epic === undefined
       ? undefined
-      : (JSON.parse(run(["api", `repos/${REPO}/issues/${epic}/sub_issues`])) as { number: number }[]).map((i) => i.number);
+      : (JSON.parse(run(["api", `repos/${target.repo}/issues/${epic}/sub_issues`])) as { number: number }[]).map((i) => i.number);
 
   const blockers: Record<number, Blocker[]> = {};
   for (const it of items) {
     if (it.status !== "Todo" || !isOpen(it.state)) continue;
     if (epicChildren !== undefined && !epicChildren.includes(it.number)) continue;
-    blockers[it.number] = parseBlockers(run(["api", `repos/${REPO}/issues/${it.number}/dependencies/blocked_by`]));
+    blockers[it.number] = parseBlockers(run(["api", `repos/${target.repo}/issues/${it.number}/dependencies/blocked_by`]));
   }
   return epicChildren === undefined ? { items, blockers } : { items, blockers, epicChildren };
 }
@@ -87,7 +88,7 @@ export function parseEpic(args: string[]): number | undefined {
 if (import.meta.main) {
   try {
     const epic = parseEpic(process.argv.slice(2));
-    const input = loadInput(ghRunner, epic);
+    const input = loadInput(projectTarget(), ghRunner, epic);
     console.log(JSON.stringify(summarize(input.items, input.blockers, input.epicChildren)));
   } catch (e) {
     console.error(`summary: ${(e as Error).message}`);

@@ -1,4 +1,4 @@
-// Apply a batch of Issues to GitHub and Project #3.
+// Apply a batch of issues to a GitHub repository and project.
 // Usage: bun tools/gh-project/apply.ts <batch.json> [--dry-run]
 //
 // Batch format (JSON):
@@ -14,7 +14,7 @@
 // -> add blocked-by links. State is kept in `<batch>.map.json` (created issues and completed links),
 // so re-running skips finished work. `--dry-run` prints the planned gh calls and runs nothing.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { ghRunner, OWNER, PROJECT_NUMBER, REPO, type Runner } from "./gh.ts";
+import { ghRunner, projectTarget, type ProjectTarget, type Runner } from "./gh.ts";
 
 export type Epic = { id: string; title: string; body: string; deps: string[] };
 export type Ticket = Epic & { labels: string[]; epic: string };
@@ -38,22 +38,22 @@ export function allItems(batch: Batch): Item[] {
   return [...batch.epics.map((e) => ({ ...e, labels: ["type:epic"] })), ...batch.tickets];
 }
 
-export function labelArgs(name: string, color: string): string[] {
-  return ["label", "create", name, "-R", REPO, "--color", color, "--force"];
+export function labelArgs(repo: string, name: string, color: string): string[] {
+  return ["label", "create", name, "-R", repo, "--color", color, "--force"];
 }
 
-export function createIssueArgs(it: Item): string[] {
-  const args = ["issue", "create", "-R", REPO, "-t", it.title, "-b", it.body];
+export function createIssueArgs(repo: string, it: Item): string[] {
+  const args = ["issue", "create", "-R", repo, "-t", it.title, "-b", it.body];
   for (const l of it.labels) args.push("-l", l);
   return args;
 }
 
-export const issueIdArgs = (number: number): string[] => ["api", `repos/${REPO}/issues/${number}`, "--jq", ".id"];
-export const projectAddArgs = (url: string): string[] => ["project", "item-add", String(PROJECT_NUMBER), "--owner", OWNER, "--url", url];
-export const subIssueArgs = (epicNumber: number, subId: number): string[] =>
-  ["api", "-X", "POST", `repos/${REPO}/issues/${epicNumber}/sub_issues`, "-F", `sub_issue_id=${subId}`];
-export const blockedByArgs = (number: number, blockerId: number): string[] =>
-  ["api", "-X", "POST", `repos/${REPO}/issues/${number}/dependencies/blocked_by`, "-F", `issue_id=${blockerId}`];
+export const issueIdArgs = (repo: string, number: number): string[] => ["api", `repos/${repo}/issues/${number}`, "--jq", ".id"];
+export const projectAddArgs = (target: ProjectTarget, url: string): string[] => ["project", "item-add", String(target.number), "--owner", target.owner, "--url", url];
+export const subIssueArgs = (repo: string, epicNumber: number, subId: number): string[] =>
+  ["api", "-X", "POST", `repos/${repo}/issues/${epicNumber}/sub_issues`, "-F", `sub_issue_id=${subId}`];
+export const blockedByArgs = (repo: string, number: number, blockerId: number): string[] =>
+  ["api", "-X", "POST", `repos/${repo}/issues/${number}/dependencies/blocked_by`, "-F", `issue_id=${blockerId}`];
 
 export type LinkPlan = { key: string; kind: "sub" | "dep"; from: string; to: string };
 
@@ -79,6 +79,7 @@ export function validateBatch(batch: Batch): string[] {
 }
 
 export type Deps = {
+  target: ProjectTarget;
   run: Runner;
   save: (state: State) => void;
   log: (line: string) => void;
@@ -88,7 +89,13 @@ export type Deps = {
 export function applyBatch(batch: Batch, state: State, deps: Deps): { created: number; failures: string[] } {
   const problems = validateBatch(batch);
   if (problems.length) throw new Error(`invalid batch: ${problems.join("; ")}`);
-  const { run, save, log, dryRun } = deps;
+  const { target, run, save, log, dryRun } = deps;
+  for (const { url, number } of Object.values(state.items)) {
+    const savedPath = URL.parse(url)?.pathname.toLowerCase();
+    if (savedPath !== `/${target.repo.toLowerCase()}/issues/${number}`) {
+      throw new Error("saved batch contains issues from a different repository; use a separate batch file");
+    }
+  }
   const exec = (args: string[]): string => {
     if (dryRun) {
       log(`gh ${args.join(" ")}`);
@@ -97,20 +104,20 @@ export function applyBatch(batch: Batch, state: State, deps: Deps): { created: n
     return run(args);
   };
 
-  for (const [name, color] of Object.entries(batch.labels)) exec(labelArgs(name, color));
+  for (const [name, color] of Object.entries(batch.labels)) exec(labelArgs(target.repo, name, color));
 
   for (const it of allItems(batch)) {
     if (state.items[it.id]) continue;
-    const url = exec(createIssueArgs(it));
+    const url = exec(createIssueArgs(target.repo, it));
     if (dryRun) {
-      log(`gh ${projectAddArgs(`<url of ${it.id}>`).join(" ")}`);
+      log(`gh ${projectAddArgs(target, `<url of ${it.id}>`).join(" ")}`);
       continue;
     }
     const number = Number(url.split("/").pop());
-    const id = Number(exec(issueIdArgs(number)));
+    const id = Number(exec(issueIdArgs(target.repo, number)));
     state.items[it.id] = { number, id, url };
     save(state);
-    exec(projectAddArgs(url));
+    exec(projectAddArgs(target, url));
     log(`${it.id} -> #${number}`);
   }
 
@@ -124,7 +131,7 @@ export function applyBatch(batch: Batch, state: State, deps: Deps): { created: n
     try {
       const from = state.items[p.from];
       const to = state.items[p.to];
-      exec(p.kind === "sub" ? subIssueArgs(from.number, to.id) : blockedByArgs(from.number, to.id));
+      exec(p.kind === "sub" ? subIssueArgs(target.repo, from.number, to.id) : blockedByArgs(target.repo, from.number, to.id));
       state.links.push(p.key);
       save(state);
     } catch (e) {
@@ -144,6 +151,7 @@ if (import.meta.main) {
   const mapFile = file.replace(/\.json$/, "") + ".map.json";
   const state = existsSync(mapFile) ? parseState(readFileSync(mapFile, "utf8")) : emptyState();
   const result = applyBatch(batch, state, {
+    target: projectTarget(),
     run: ghRunner,
     save: (s) => writeFileSync(mapFile, JSON.stringify(s, null, 1)),
     log: console.log,

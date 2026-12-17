@@ -2,6 +2,20 @@ import { expect, test } from "bun:test";
 import type { Runner } from "./gh.ts";
 import { loadInput, parseEpic, parseItems, summarize, type Blocker, type Item } from "./summary.ts";
 
+const target = { repo: "example-org/sample", owner: "example-team", number: 17 };
+
+test("loadInput ignores issues in other repositories on the same project", () => {
+  const calls: string[][] = [];
+  const run: Runner = (args) => {
+    calls.push(args);
+    return JSON.stringify({ items: [
+      { status: "Todo", content: { type: "Issue", number: 41, repository: "example-org/other" } },
+    ] });
+  };
+  expect(loadInput(target, run).items).toEqual([]);
+  expect(calls).toHaveLength(1);
+});
+
 const items: Item[] = [
   { number: 1, status: "Todo", state: "open" },
   { number: 2, status: "Todo", state: "open" },
@@ -113,22 +127,22 @@ test("loadInput fetches items, then blockers only for open Todo issues", () => {
     const key = args.join(" ");
     calls.push(key);
     const out: Record<string, string> = {
-      "project item-list 3 --owner k-hachi --format json --limit 200": JSON.stringify({
+      "project item-list 17 --owner example-team --format json --limit 200": JSON.stringify({
         items: [
-          { content: { number: 1, state: "OPEN", type: "Issue" }, status: "Todo" },
-          { content: { number: 2, state: "OPEN", type: "Issue" }, status: "In Progress" },
-          { content: { number: 3, state: "CLOSED", type: "Issue" }, status: "Todo" },
+          { content: { number: 1, state: "OPEN", type: "Issue", repository: target.repo }, status: "Todo" },
+          { content: { number: 2, state: "OPEN", type: "Issue", repository: target.repo }, status: "In Progress" },
+          { content: { number: 3, state: "CLOSED", type: "Issue", repository: target.repo }, status: "Todo" },
         ],
       }),
-      "api repos/<OWNER>/<REPO>/issues/1/dependencies/blocked_by": JSON.stringify([{ number: 9, state: "open" }]),
+      "api repos/example-org/sample/issues/1/dependencies/blocked_by": JSON.stringify([{ number: 9, state: "open" }]),
     };
     if (!(key in out)) throw new Error(`unexpected call: ${key}`);
     return out[key];
   };
-  const input = loadInput(run);
+  const input = loadInput(target, run);
   expect(calls).toEqual([
-    "project item-list 3 --owner k-hachi --format json --limit 200",
-    "api repos/<OWNER>/<REPO>/issues/1/dependencies/blocked_by",
+    "project item-list 17 --owner example-team --format json --limit 200",
+    "api repos/example-org/sample/issues/1/dependencies/blocked_by",
   ]);
   expect(input.blockers).toEqual({ 1: [{ number: 9, state: "open" }] });
   expect(input.epicChildren).toBeUndefined();
@@ -140,23 +154,23 @@ test("loadInput with an epic reads sub-issues and fetches blockers only for its 
     const key = args.join(" ");
     calls.push(key);
     const out: Record<string, string> = {
-      "project item-list 3 --owner k-hachi --format json --limit 200": JSON.stringify({
+      "project item-list 17 --owner example-team --format json --limit 200": JSON.stringify({
         items: [
-          { content: { number: 1, state: "OPEN", type: "Issue" }, status: "Todo" },
-          { content: { number: 2, state: "OPEN", type: "Issue" }, status: "Todo" },
+          { content: { number: 1, state: "OPEN", type: "Issue", repository: target.repo }, status: "Todo" },
+          { content: { number: 2, state: "OPEN", type: "Issue", repository: target.repo }, status: "Todo" },
         ],
       }),
-      "api repos/<OWNER>/<REPO>/issues/12/sub_issues": JSON.stringify([{ number: 2, state: "open" }]),
-      "api repos/<OWNER>/<REPO>/issues/2/dependencies/blocked_by": JSON.stringify([]),
+      "api repos/example-org/sample/issues/12/sub_issues": JSON.stringify([{ number: 2, state: "open" }]),
+      "api repos/example-org/sample/issues/2/dependencies/blocked_by": JSON.stringify([]),
     };
     if (!(key in out)) throw new Error(`unexpected call: ${key}`);
     return out[key];
   };
-  const input = loadInput(run, 12);
+  const input = loadInput(target, run, 12);
   expect(calls).toEqual([
-    "project item-list 3 --owner k-hachi --format json --limit 200",
-    "api repos/<OWNER>/<REPO>/issues/12/sub_issues",
-    "api repos/<OWNER>/<REPO>/issues/2/dependencies/blocked_by",
+    "project item-list 17 --owner example-team --format json --limit 200",
+    "api repos/example-org/sample/issues/12/sub_issues",
+    "api repos/example-org/sample/issues/2/dependencies/blocked_by",
   ]);
   expect(input.epicChildren).toEqual([2]);
   expect(input.blockers).toEqual({ 2: [] });

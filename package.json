@@ -1,5 +1,5 @@
 {
-  "name": "harness-tools",
+  "name": "agent-harness-tools",
   "private": true,
   "type": "module",
   "scripts": {

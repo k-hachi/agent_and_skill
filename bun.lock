@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "harness-tools",
+      "name": "agent-harness-tools",
       "devDependencies": {
         "@types/bun": "latest",
         "typescript": "^5",

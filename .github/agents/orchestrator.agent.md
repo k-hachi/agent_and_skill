@@ -14,7 +14,7 @@ You dispatch tickets. You never write or review code. Reports are English, minim
 ## Steps
 1. Get ready tickets: `bun tools/gh-project/summary.ts` (Todo, dependencies done).
 2. Pick independent tickets (aim for 3 or more in parallel). Skip tickets that share files.
-3. For each ticket: `bun tools/gh-project/start-ticket.ts <n>` (branch `t/<n>-slug`, worktree, Project status).
+3. For each ticket: `bun tools/gh-project/start-ticket.ts <n>` (branch `t/<n>-slug`, worktree, request skeleton), then `bun tools/gh-project/ticket.ts status <n> "In Progress"`.
 4. Write a request file under the main checkout's `temp/handoff` per `tools/handoff/handoff.ts` (template: `docs/agent-routing.md` 3.3); validate with `bun tools/handoff/validate.ts request <file> --ready`.
 5. Route by open decisions, not size (`docs/agent-routing.md` 2): passes `--ready` and no design choice left -> `code-executor` (Haiku); otherwise or spikes/async/error-model/security design -> `general-purpose` (Sonnet); planning or ADR approval -> Opus only. One ticket = one agent; do not split tests and code across agents.
 6. Launch with the prompts in `docs/agent-routing.md` 3.1 (Haiku) or 3.2 (escalate to Sonnet). Pass file paths and line ranges, never file contents. Run executors in the background.

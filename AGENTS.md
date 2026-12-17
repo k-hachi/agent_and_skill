@@ -3,16 +3,12 @@
 Project rules for all agents and humans in this repo. `.github/copilot-instructions.md` points here.
 
 ## Project
-- example-project: a read-only viewer for ZIP archives (local first, then S3). 7z later.
-- `crates/viewer-core`: archive parsing, `RangeSource`, decoding, cache, S3 (core).
-- `crates/windows-app`: eframe / egui UI on Windows. Android (M8) reuses the core later.
-- S3 access uses HTTP Range reads: fetch only the bytes needed (ZIP tail, entry ranges).
-- Plan and milestones: `docs/plan.md` (Japanese). Agent topology: `docs/agent-topology.md`.
+- Reusable Copilot agents, GitHub ticket tools and agent handoff checks. See `README.md`.
 
 ## Language policy
 - Human-facing docs (for example `docs/plan.md`) are Japanese.
 - English: code, comments, commit messages, agent docs, ADRs, Issue bodies, handoff files.
-- Issue titles are Japanese for the human board (plan section 11); Issue bodies are English.
+- Issue titles are Japanese for the human board; Issue bodies are English.
 - Agent-to-agent reports (handoffs, result files): English, minimal (verdict plus identifiers, no narration).
 - Replies to the human: Japanese.
 
@@ -23,7 +19,7 @@ Project rules for all agents and humans in this repo. `.github/copilot-instructi
 - Harness scripts under `tools/` get tests first too.
 - Small diffs: one concern per ticket. Tickets are sized XS/S (5-10 min) for Haiku.
 - Before each commit: run the ticket's verify commands and `bun tools/security/scan-files.ts --staged`. Both must pass.
-- CI is kept light (Ubuntu Rust job, Android check, Bun tests; docs-only PRs skip CI; new pushes cancel older runs). The Windows runner is used only for the .exe build (W-02, on main/tags). Run everything locally first, ideally in WSL2 to match CI (`cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`), and push once; local CPU is cheap, Actions minutes are not.
+- Run the harness tests locally with `bun test` before opening a pull request.
 - Commit message ends with `Refs #<n>` (the git hook adds it from the branch name).
 - Stay inside the ticket's scope. If a file outside it is needed, stop and report it.
 - AI-DLC is not used (plan section 2). Do not modify `.aidlc/` or `aidlc-*` files.
@@ -38,23 +34,8 @@ Project rules for all agents and humans in this repo. `.github/copilot-instructi
 - Orchestrators read status and verify exit codes only; they do not read or review code.
 - Request and result files follow `tools/handoff` schemas (`handoff.ts`) and are checked by `validate.ts`.
 
-## Architecture invariants (plan section 5)
-- The UI uses only `viewer-core/src/api.rs`. Nothing else in core is reachable from the UI.
-- Platform capabilities go through traits in `platform.rs`, for example `SecretStore` and `ImageDecoder`.
-- No Windows-only crates in `viewer-core`. CI checks `cargo check -p viewer-core` for `aarch64-linux-android` (R-02).
-- Public API types must be uniffi-representable: `Arc` handles, records, flat enum errors, `Vec<u8>`. No generics, lifetimes, or egui types in public signatures.
-- Core owns the tokio runtime. The API is async with callback listeners (for example `PageListener`).
-- Archive code depends only on `RangeSource`. Caches and decryption are decorators on it.
-
-## Security (plan sections 6.1 and 6.1.1)
-- S3 traffic is HTTPS only; certificate verification cannot be disabled. Custom endpoints (including http) only in a test-only feature.
-- Never create presigned or public URLs.
-- AWS credentials (profile, SSO, access key) are never logged, printed in errors, or written to config or other files.
-- Access keys are stored only in the Windows Credential Manager (DPAPI) through `SecretStore`. Profile and SSO credentials are read by the SDK and never copied.
-- In memory: `secrecy` for secret values (redacted `Debug`), `zeroize` after use.
-- SDK trace logging is off by default. If enabled, mask `Authorization` and `X-Amz-Security-Token`.
-- Viewing IAM: `s3:ListBucket`, `s3:GetObject`, and `kms:Decrypt` on the bucket key only. No write or delete.
-- Buckets: public access blocked, ACLs disabled, TLS-only bucket policy, SSE-KMS.
+## Security
+- Do not publish private repository identifiers or project-specific configuration. Use generic test fixtures and supply real targets from the local shell.
 
 ## Absolute ban: account data and secrets
 - Never put AWS account IDs, access key IDs, secret access keys, session tokens, or ARNs containing an account ID into the repo, Issues, PRs, comments, or the Project.
